@@ -1,0 +1,231 @@
+// use prisma-8
+
+// ============================================================================
+// DATA CONTRACT (PSL) - REGISTRO CONTABLE (PostgreSQL + Clerk Auth)
+// ============================================================================
+// Dominio 1: Inventory & FIFO Valuation (Lotes FIFO, Tasa de cambio, P&L Diario)
+// Dominio 2: Digital Wallet & Ledger (Cuentas abstractas, Transacciones, Transferencias)
+// Dominio 3: Cross-Module Links & Calendar (movementDate YYYY-MM-DD y enlace opcional)
+// ============================================================================
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ----------------------------------------------------------------------------
+// 1. DOMINIO: INVENTARIO Y VALORACIÓN FIFO
+// ----------------------------------------------------------------------------
+
+/// Contenedor raíz de inventario. Aislamiento estricto: 1 inventario por usuario Clerk.
+model Inventory {
+  id          String   @id @onCreate(uuid(7))
+  userId      String   @unique
+  name        String   @default("Inventario Principal")
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @onCreate(now()) @onUpdate(now())
+
+  products       Product[]
+  batches        InventoryBatch[]
+  movements      InventoryMovement[]
+  dailySummaries DailyInventorySummary[]
+
+  @@map("Inventory")
+}
+
+/// Catálogo de productos y existencias consolidadas.
+model Product {
+  id            String    @id @onCreate(uuid(7))
+  inventoryId   String
+  userId        String
+  name          String
+  sku           String?
+  description   String?
+  unit          String    @default("UND")
+  currentStock  Decimal   @default(0)
+  minStockAlert Decimal?
+  isActive      Boolean   @default(true)
+  archivedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @onCreate(now()) @onUpdate(now())
+
+  inventory Inventory           @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  batches   InventoryBatch[]
+  movements InventoryMovement[]
+
+  @@unique([inventoryId, sku], name: "product_inv_sku_unique")
+  @@index([userId, isActive], name: "product_user_active_idx")
+  @@index([inventoryId], name: "product_inventory_idx")
+  @@map("Product")
+}
+
+/// Capas de costo / Lotes FIFO.
+/// Registra cada entrada/compra con precio en divisa de referencia (USD), tasa de cambio y costo local (Bs.).
+model InventoryBatch {
+  id                String    @id @onCreate(uuid(7))
+  inventoryId       String
+  productId         String
+  userId            String
+  batchCode         String?
+  initialQuantity   Decimal
+  remainingQuantity Decimal
+  currencyRef       String    @default("USD")
+  costUnitRef       Decimal
+  exchangeRate      Decimal
+  costUnitLocal     Decimal
+  costTotalRef      Decimal
+  costTotalLocal    Decimal
+  movementDate      String
+  receivedAt        DateTime  @default(now())
+  expiresAt         DateTime?
+  status            String    @default("ACTIVE")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @onCreate(now()) @onUpdate(now())
+
+  inventory   Inventory                     @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  product     Product                       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  allocations InventoryMovementAllocation[]
+
+  @@index([productId, status, receivedAt], name: "batch_prod_status_recv_idx")
+  @@index([userId, movementDate], name: "batch_user_date_idx")
+  @@map("InventoryBatch")
+}
+
+/// Movimientos de Inventario (Entradas, Salidas y Ajustes).
+/// En ventas (OUT_SALE), registra el ingreso obtenido vs el costo FIFO consolidado de los lotes consumidos.
+model InventoryMovement {
+  id                  String   @id @onCreate(uuid(7))
+  inventoryId         String
+  productId           String
+  userId              String
+  type                String   // IN_PURCHASE, OUT_SALE, OUT_WASTE, ADJUSTMENT_ADD, ADJUSTMENT_SUB
+  quantity            Decimal
+  movementDate        String   // YYYY-MM-DD (aislado de desfases de zona horaria)
+  occurredAt          DateTime @default(now())
+  concept             String
+  notes               String?
+  salePriceUnitRef    Decimal?
+  saleExchangeRate    Decimal?
+  salePriceUnitLocal  Decimal?
+  saleTotalRef        Decimal?
+  saleTotalLocal      Decimal?
+  fifoCostTotalRef    Decimal?
+  fifoCostTotalLocal  Decimal?
+  netProfitRef        Decimal? // Ganancia o pérdida neta en divisa de referencia
+  netProfitLocal      Decimal? // Ganancia o pérdida neta en moneda local
+  walletTransactionId String?  // Relación opcional y desacoplada con la billetera digital
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @onCreate(now()) @onUpdate(now())
+
+  inventory         Inventory                     @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  product           Product                       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  allocations       InventoryMovementAllocation[]
+  walletTransaction WalletTransaction?            @relation(fields: [walletTransactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, movementDate], name: "inv_mov_user_date_idx")
+  @@index([inventoryId, productId, movementDate], name: "inv_mov_prod_date_idx")
+  @@index([walletTransactionId], name: "inv_mov_wallet_tx_idx")
+  @@map("InventoryMovement")
+}
+
+/// Tabla de trazabilidad y desglose de consumo FIFO.
+/// Especifica con precisión matemática cuántas unidades se tomaron de cada lote y su costo histórico.
+model InventoryMovementAllocation {
+  id                String   @id @onCreate(uuid(7))
+  movementId        String
+  batchId           String
+  quantity          Decimal
+  unitCostRef       Decimal
+  unitCostLocal     Decimal
+  batchExchangeRate Decimal
+  totalCostRef      Decimal
+  totalCostLocal    Decimal
+  createdAt         DateTime @default(now())
+
+  movement InventoryMovement @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  batch    InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@index([movementId], name: "alloc_mov_idx")
+  @@index([batchId], name: "alloc_batch_idx")
+  @@map("InventoryMovementAllocation")
+}
+
+/// Snapshot consolidado de balance diario de inventario (Ganancia vs Pérdida neta).
+model DailyInventorySummary {
+  id                 String   @id @onCreate(uuid(7))
+  inventoryId        String
+  userId             String
+  movementDate       String   // YYYY-MM-DD
+  totalSalesRef      Decimal  @default(0)
+  totalSalesLocal    Decimal  @default(0)
+  totalFifoCostRef   Decimal  @default(0)
+  totalFifoCostLocal Decimal  @default(0)
+  netProfitRef       Decimal  @default(0)
+  netProfitLocal     Decimal  @default(0)
+  resultType         String   @default("BREAK_EVEN") // PROFIT, LOSS, BREAK_EVEN
+  itemsSold          Decimal  @default(0)
+  salesCount         Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @onCreate(now()) @onUpdate(now())
+
+  inventory Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+
+  @@unique([inventoryId, movementDate], name: "daily_summary_inv_date_unique")
+  @@index([userId, movementDate], name: "daily_summary_user_date_idx")
+  @@map("DailyInventorySummary")
+}
+
+// ----------------------------------------------------------------------------
+// 2. DOMINIO: BILLETERA DIGITAL ABSTRACTA (CUENTAS Y LIBRO MAYOR)
+// ----------------------------------------------------------------------------
+
+/// Cuentas abstractas / bolsas simuladas (sin pasarelas ni bancos reales).
+model WalletAccount {
+  id             String    @id @onCreate(uuid(7))
+  userId         String
+  name           String
+  type           String    @default("CASH") // CASH, BANK, DIGITAL_WALLET, SAVINGS, OTHER
+  currency       String    @default("USD")
+  currentBalance Decimal   @default(0)
+  initialBalance Decimal   @default(0)
+  description    String?
+  color          String?
+  icon           String?
+  isActive       Boolean   @default(true)
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @onCreate(now()) @onUpdate(now())
+
+  transactions WalletTransaction[]
+
+  @@index([userId, isActive], name: "wallet_acc_user_active_idx")
+  @@map("WalletAccount")
+}
+
+/// Movimientos de dinero abstracto (ingresos, egresos y transferencias entre cuentas).
+model WalletTransaction {
+  id                   String    @id @onCreate(uuid(7))
+  accountId            String
+  userId               String
+  type                 String    // INCOME, EXPENSE, TRANSFER_OUT, TRANSFER_IN, ADJUSTMENT
+  amount               Decimal
+  currency             String
+  exchangeRate         Decimal   @default(1.0)
+  amountEquivalent     Decimal?
+  movementDate         String    // YYYY-MM-DD
+  occurredAt           DateTime  @default(now())
+  category             String?
+  description          String
+  transferLinkId       String?   // UUID que vincula TRANSFER_OUT y TRANSFER_IN
+  destinationAccountId String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @onCreate(now()) @onUpdate(now())
+
+  account            WalletAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inventoryMovements InventoryMovement[]
+
+  @@index([userId, movementDate], name: "wallet_tx_user_date_idx")
+  @@index([accountId, movementDate], name: "wallet_tx_acc_date_idx")
+  @@index([transferLinkId], name: "wallet_tx_transfer_link_idx")
+  @@map("WalletTransaction")
+}
