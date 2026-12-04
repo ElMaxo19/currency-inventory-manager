@@ -13,7 +13,7 @@ export const batchSchema = z.object({
   productId: idSchema,
   batchCode: z.string().trim().max(80).optional(),
   quantity: positiveDecimalSchema,
-  currencyRef: currencySchema,
+  currencyRef: currencySchema.refine((value) => value === "USD", "La moneda de referencia debe ser USD"),
   costUnitRef: decimalSchema,
   exchangeRate: positiveDecimalSchema,
   movementDate: movementDateSchema,
@@ -26,7 +26,7 @@ export const inventoryAdjustmentSchema = z.object({
   quantity: positiveDecimalSchema,
   movementDate: movementDateSchema,
   concept: z.string().trim().min(1).max(255),
-  currencyRef: currencySchema.optional(),
+  currencyRef: currencySchema.refine((value) => value === "USD", "La moneda de referencia debe ser USD").optional(),
   costUnitRef: decimalSchema.optional(),
   exchangeRate: positiveDecimalSchema.optional(),
 }).strict().superRefine((value, context) => {
