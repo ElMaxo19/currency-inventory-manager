@@ -17,18 +17,8 @@ function loadComposerDatabase() {
   }
 }
 
-function createDatabase() {
-  return loadComposerDatabase() ??
-    (process.env.DATABASE_URL
-      ? postgres({ contract, url: process.env.DATABASE_URL })
-      : postgres({ contract }));
-}
-
-let client: ReturnType<typeof createDatabase> | undefined;
-export const db = new Proxy({} as ReturnType<typeof createDatabase>, {
-  get(_target, property) {
-    client ??= createDatabase();
-    const value = Reflect.get(client, property, client);
-    return typeof value === "function" ? value.bind(client) : value;
-  },
-});
+export const db =
+  loadComposerDatabase() ??
+  (process.env.DATABASE_URL
+    ? postgres({ contract, url: process.env.DATABASE_URL })
+    : postgres({ contract }));
