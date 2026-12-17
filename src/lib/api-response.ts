@@ -2,15 +2,9 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 import { AppError } from "./errors";
 
-export interface ApiErrorPayload {
-  code: string;
-  message: string;
-  details?: unknown;
-}
-
 export type ApiResponse<T> =
   | { success: true; data: T }
-  | { success: false; error: ApiErrorPayload };
+  | { success: false; error: string };
 
 export function ok<T>(
   data: T,
@@ -23,15 +17,10 @@ export function fail(
   code: string,
   message: string,
   status = 400,
-  details?: unknown,
+  _details?: unknown,
 ): NextResponse<ApiResponse<never>> {
-  return NextResponse.json(
-    {
-      success: false,
-      error: details !== undefined ? { code, message, details } : { code, message },
-    },
-    { status },
-  );
+  void _details;
+  return NextResponse.json({ success: false, error: message }, { status });
 }
 
 export async function parseJsonBody(request: Request): Promise<unknown> {

@@ -1,4 +1,4 @@
-import { auth } from "@clerk/nextjs/server";
+import { getAuthenticatedUserId } from "@/src/lib/auth";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -22,7 +22,7 @@ import {
 
 export async function GET(request: NextRequest) {
   try {
-    const { userId } = await auth();
+    const userId = await getAuthenticatedUserId();
     if (!userId) {
       return fail("UNAUTHORIZED", "Autenticación requerida.", 401);
     }
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId } = await auth();
+    const userId = await getAuthenticatedUserId();
     if (!userId) {
       return fail("UNAUTHORIZED", "Autenticación requerida.", 401);
     }
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const { userId } = await auth();
+    const userId = await getAuthenticatedUserId();
     if (!userId) {
       return fail("UNAUTHORIZED", "Autenticación requerida.", 401);
     }
