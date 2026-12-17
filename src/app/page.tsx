@@ -1,3 +1,5 @@
-export const dynamic = "force-dynamic";
+import AppEntry from "@/src/features/app/app-entry";
 
-export default async function Home() {}
+export default function HomePage() {
+  return <AppEntry />;
+}
