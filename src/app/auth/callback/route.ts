@@ -28,11 +28,11 @@ export async function GET(request: NextRequest) {
   let error: { message: string } | null = null;
   if (code) {
     ({ error } = await supabase.auth.exchangeCodeForSession(code));
-  } else if (tokenHash && otpType === "email") {
-    ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "email" }));
+  } else if (tokenHash && (otpType === "signup" || otpType === "email")) {
+    ({ error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType }));
   }
 
-  if (!error && (code || (tokenHash && otpType === "email"))) {
+  if (!error && (code || (tokenHash && (otpType === "signup" || otpType === "email")))) {
     response.headers.set("location", new URL(next, origin).toString());
   }
 

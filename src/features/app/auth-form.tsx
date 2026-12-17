@@ -57,7 +57,7 @@ export default function AuthForm({ mode }: { mode: "login" | "sign-up" }) {
       <section className="w-full max-w-md rounded-2xl border border-border bg-card p-7 shadow-sm sm:p-9">
         <Link href="/" className="text-sm font-medium text-primary hover:underline">Doble Fondo</Link>
         <h1 className="mt-7 text-2xl font-semibold tracking-tight">{isSignUp ? "Crea tu cuenta" : "Bienvenido de nuevo"}</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{isSignUp ? "Registra una cuenta para empezar a organizar tu operación." : "Inicia sesión para continuar con tu espacio de trabajo."}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{isSignUp ? "Registra una cuenta para empezar a realizar tus operaciones co" : "Inicia sesión para continuar con tu espacio de trabajo."}</p>
         <form className="mt-7 flex flex-col gap-4" onSubmit={handleSubmit}>
           <label className="flex flex-col gap-2 text-sm font-medium">Correo electrónico<input className="control" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label className="flex flex-col gap-2 text-sm font-medium">Contraseña<input className="control" type="password" autoComplete={isSignUp ? "new-password" : "current-password"} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
